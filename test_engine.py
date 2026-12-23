@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend import backtest, broker, indicators, market_data, strategies
+from backend import backtest, broker, indicators, market_data, scoring, strategies
 
 
 class TestVNQuantBot(unittest.TestCase):
@@ -64,16 +64,51 @@ class TestVNQuantBot(unittest.TestCase):
     def test_paper_broker_t_plus_lock(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             pb = broker.PaperBroker(db_path=Path(tmpdir) / "test_bot.db", initial_cash=100_000_000.0)
-            order = pb.place_order("FPT", "BUY", 500, 100_000.0, "test buy")
+            # 200 shares * 100,000 = 20M (20% of NAV, within 30% single-ticker cap)
+            order = pb.place_order("FPT", "BUY", 200, 100_000.0, "test buy")
             self.assertEqual(order["status"], "FILLED")
             # Cannot sell immediately due to T+2 lock
             with self.assertRaises(ValueError):
-                pb.place_order("FPT", "SELL", 500, 105_000.0, "early sell")
+                pb.place_order("FPT", "SELL", 200, 105_000.0, "early sell")
             # Advance 2 ticks to unlock T+2
             pb.advance_settlement_and_run_signal()
             pb.advance_settlement_and_run_signal()
             state = pb.get_account_state()
             self.assertEqual(state["total_equity"] > 0, True)
+
+    def test_paper_broker_circuit_breaker_and_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pb = broker.PaperBroker(db_path=Path(tmpdir) / "cb_bot.db", initial_cash=100_000_000.0)
+            # Concentration cap (default 30%): buying 40M of 100M NAV must be rejected
+            with self.assertRaises(ValueError):
+                pb.place_order("FPT", "BUY", 400, 100_000.0, "too big")
+
+            # Lower max drawdown limit to 5% and simulate peak equity drop
+            pb.update_risk_config(max_drawdown_limit_pct=0.05, max_single_alloc_pct=0.50, min_cash_reserve_pct=0.10)
+            with pb._conn() as conn:
+                conn.execute("UPDATE bot_account SET peak_equity = 120000000.0 WHERE id = 1")
+            st = pb.get_account_state()
+            self.assertTrue(st["risk_status"]["circuit_breaker_tripped"])
+            # New BUY orders must be blocked while circuit breaker is tripped
+            with self.assertRaises(ValueError):
+                pb.place_order("FPT", "BUY", 100, 50_000.0, "blocked buy")
+            # Clearing breaker allows trading again
+            st_reset = pb.reset_circuit_breaker()
+            self.assertFalse(st_reset["risk_status"]["circuit_breaker_tripped"])
+
+    def test_trade_score_and_scanner(self) -> None:
+        res = scoring.compute_trade_score("FPT", num_bars=180, source="synthetic")
+        self.assertTrue(0.0 <= res["total_score"] <= 100.0)
+        self.assertIn(res["rating"], {"Mua mạnh", "Mua", "Nắm giữ", "Thận trọng", "Tránh"})
+        self.assertEqual(res["breakdown"]["technical"]["max"], 35)
+        self.assertEqual(res["breakdown"]["fundamental"]["max"], 35)
+        self.assertEqual(res["breakdown"]["market"]["max"], 20)
+        self.assertEqual(res["breakdown"]["risk"]["max"], 10)
+
+        board = scoring.scan_all_symbols(num_bars=120, source="synthetic")
+        self.assertEqual(len(board), len(market_data.list_symbols()))
+        scores = [x["total_score"] for x in board]
+        self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_atr_and_position_sizing(self) -> None:
         atr_vals = indicators.atr(self.bars, period=14)

@@ -22,6 +22,7 @@
       <button id="tab-backtest" class="tab active" data-tab="backtest" role="tab" aria-selected="true">Backtest &amp; Biểu đồ</button>
       <button id="tab-compare" class="tab" data-tab="compare" role="tab" aria-selected="false">So sánh chiến lược</button>
       <button id="tab-validate" class="tab" data-tab="validate" role="tab" aria-selected="false">Kiểm định &amp; Walk-Forward</button>
+      <button id="tab-score" class="tab" data-tab="score" role="tab" aria-selected="false">Trade Score (0–100)</button>
       <button id="tab-bot" class="tab" data-tab="bot" role="tab" aria-selected="false">Bot Giao dịch (Paper)</button>
     </nav>
 
@@ -399,6 +400,48 @@
       </div>
     </section>
 
+    <!-- TAB 2.8: TRADE SCORE (0-100) -->
+    <section id="panel-score" class="tab-panel" role="tabpanel">
+      <div class="card table-card">
+        <div class="section-head">
+          <div>
+            <h2>Bộ chấm điểm Trade Score (0–100)</h2>
+            <p class="field-desc">Kỹ thuật (35đ) · Cơ bản (35đ) · Bối cảnh thị trường (20đ) · Rủi ro (10đ)</p>
+          </div>
+          <button id="btn-refresh-scores" class="btn btn-primary sm">Quét toàn bộ mã</button>
+        </div>
+        <div class="table-scroll" style="margin-top:12px">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Mã CP</th>
+                <th>Sàn / Ngành</th>
+                <th class="num">Giá</th>
+                <th class="num">Tổng điểm</th>
+                <th>Xếp hạng</th>
+                <th class="num">Kỹ thuật</th>
+                <th class="num">Cơ bản</th>
+                <th class="num">Thị trường</th>
+                <th class="num">Rủi ro</th>
+                <th class="num">Cắt lỗ đề xuất</th>
+                <th class="num">Mục tiêu</th>
+              </tr>
+            </thead>
+            <tbody id="scores-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="score-detail-card" class="card" style="margin-top:16px">
+        <div class="section-head">
+          <h3 id="score-detail-title">Chọn một mã cổ phiếu để xem phân tích chi tiết</h3>
+          <span id="score-detail-meta" class="hint"></span>
+        </div>
+        <div id="score-detail-grid" class="kpi-grid four" style="margin-top:10px"></div>
+      </div>
+    </section>
+
     <!-- TAB 3: PAPER TRADING BOT -->
     <section id="panel-bot" class="tab-panel" role="tabpanel">
       <div class="kpi-grid four">
@@ -456,6 +499,32 @@
             <input id="bot-tp" type="number" min="0" max="100" step="0.5" value="15" />
           </div>
           <button id="btn-bot-save" class="btn btn-secondary full-width">Lưu cấu hình Bot</button>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <h3>Circuit Breaker &amp; Rủi ro</h3>
+            <span id="cb-status-badge" class="tag buy">BÌNH THƯỜNG</span>
+          </div>
+          <p id="cb-status-note" class="field-desc">Drawdown hiện tại: 0.00% · Tiền mặt: 100%</p>
+          <div class="field-row">
+            <div class="field">
+              <label for="risk-dd">Ngắt mạch DD (%)</label>
+              <input id="risk-dd" type="number" min="3" max="50" step="1" value="15" />
+            </div>
+            <div class="field">
+              <label for="risk-single">Max / 1 mã (%)</label>
+              <input id="risk-single" type="number" min="5" max="100" step="5" value="30" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="risk-cash">Tiền mặt tối thiểu (%)</label>
+            <input id="risk-cash" type="number" min="0" max="80" step="5" value="20" />
+          </div>
+          <div class="btn-row">
+            <button id="btn-risk-save" class="btn btn-secondary sm">Lưu giới hạn</button>
+            <button id="btn-cb-reset" class="btn btn-danger sm">Gỡ ngắt mạch</button>
+          </div>
 
           <div class="divider"></div>
 

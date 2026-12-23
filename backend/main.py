@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import backtest, broker, market_data, strategies
+from . import backtest, broker, market_data, scoring, strategies
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -78,9 +78,15 @@ class BotConfigRequest(BaseModel):
     symbol: str = "FPT"
     strategy_id: str = "ema_cross"
     params: Dict[str, float] = Field(default_factory=dict)
-    allocation_pct: float = Field(default=0.4, ge=0.05, le=1.0)
+    allocation_pct: float = Field(default=0.25, ge=0.05, le=1.0)
     stop_loss_pct: float = Field(default=0.07, ge=0.0, le=0.5)
     take_profit_pct: float = Field(default=0.15, ge=0.0, le=1.0)
+
+
+class BotRiskRequest(BaseModel):
+    max_drawdown_limit_pct: float = Field(default=0.15, ge=0.03, le=0.50)
+    max_single_alloc_pct: float = Field(default=0.30, ge=0.05, le=1.0)
+    min_cash_reserve_pct: float = Field(default=0.20, ge=0.0, le=0.80)
 
 
 class ManualOrderRequest(BaseModel):
@@ -217,6 +223,24 @@ def api_compare(req: CompareRequest) -> Dict[str, object]:
     }
 
 
+@app.get("/api/scores")
+def api_scores(
+    num_bars: int = Query(default=180, ge=60, le=500),
+    source: str = Query(default="auto"),
+) -> Dict[str, object]:
+    scores = scoring.scan_all_symbols(num_bars=num_bars, source=source)
+    return {"scores": scores}
+
+
+@app.get("/api/score/{symbol}")
+def api_score_symbol(
+    symbol: str,
+    num_bars: int = Query(default=180, ge=60, le=500),
+    source: str = Query(default="auto"),
+) -> Dict[str, object]:
+    return scoring.compute_trade_score(symbol=symbol, num_bars=num_bars, source=source)
+
+
 @app.get("/api/bot/state")
 def api_bot_state() -> Dict[str, object]:
     return paper_broker.get_account_state()
@@ -234,9 +258,26 @@ def api_bot_config(req: BotConfigRequest) -> Dict[str, object]:
     )
 
 
+@app.post("/api/bot/risk")
+def api_bot_risk(req: BotRiskRequest) -> Dict[str, object]:
+    return paper_broker.update_risk_config(
+        max_drawdown_limit_pct=req.max_drawdown_limit_pct,
+        max_single_alloc_pct=req.max_single_alloc_pct,
+        min_cash_reserve_pct=req.min_cash_reserve_pct,
+    )
+
+
+@app.post("/api/bot/reset-breaker")
+def api_bot_reset_breaker() -> Dict[str, object]:
+    return paper_broker.reset_circuit_breaker()
+
+
 @app.post("/api/bot/toggle")
 def api_bot_toggle(running: bool = Query(...)) -> Dict[str, object]:
-    return paper_broker.set_running(running)
+    try:
+        return paper_broker.set_running(running)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/bot/step")

@@ -327,6 +327,19 @@ function renderBotState(st) {
     $("bot-last-scan").textContent = st.last_scan.detail;
   }
 
+  if (st.risk_status) {
+    const rs = st.risk_status;
+    const cbBadge = $("cb-status-badge");
+    cbBadge.textContent = rs.circuit_breaker_tripped ? "ĐÃ NGẮT MẠCH" : "BÌNH THƯỜNG";
+    cbBadge.className = `tag ${rs.circuit_breaker_tripped ? "sell" : "buy"}`;
+    $("cb-status-note").textContent = rs.circuit_breaker_tripped
+      ? rs.circuit_breaker_reason
+      : `Drawdown: ${rs.drawdown_pct.toFixed(2)}% (Đỉnh ${fmtVnd(rs.peak_equity)}) · Tiền mặt: ${rs.cash_ratio_pct.toFixed(1)}%`;
+    $("risk-dd").value = Math.round(rs.max_drawdown_limit_pct * 100);
+    $("risk-single").value = Math.round(rs.max_single_alloc_pct * 100);
+    $("risk-cash").value = Math.round(rs.min_cash_reserve_pct * 100);
+  }
+
   const posBody = $("bot-positions-tbody");
   if (!st.positions.length) {
     posBody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có cổ phiếu nào trong danh mục.</td></tr>`;
@@ -394,11 +407,84 @@ function bindTabs() {
         runCompare();
       } else if (target === "validate") {
         runValidation();
+      } else if (target === "score") {
+        loadScores();
       } else if (target === "bot") {
         loadBotState();
       }
     });
   });
+}
+
+let cachedScores = [];
+
+function renderScoreDetail(s) {
+  if (!s) return;
+  const b = s.breakdown;
+  $("score-detail-title").textContent = `${s.symbol} · ${s.name} — ${s.total_score.toFixed(1)}/100 (${s.rating})`;
+  $("score-detail-meta").textContent = `Vùng mua: ${s.entry_zone} đ · Hỗ trợ: ${fmtNum(b.technical.support)} · Kháng cự: ${fmtNum(b.technical.resistance)}`;
+  $("score-detail-grid").innerHTML = `
+    <div class="kpi" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <span class="kpi-label">Kỹ thuật (${b.technical.score}/35)</span>
+      <strong class="kpi-val" style="font-size:16px">${b.technical.trend}</strong>
+      <span class="kpi-sub">RSI: ${b.technical.rsi14} · Vol x${b.technical.vol_ratio}</span>
+    </div>
+    <div class="kpi" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <span class="kpi-label">Cơ bản (${b.fundamental.score}/35)</span>
+      <strong class="kpi-val" style="font-size:16px">P/E ${b.fundamental.pe}</strong>
+      <span class="kpi-sub">ROE ${b.fundamental.roe}% · EPS +${b.fundamental.eps_growth}%</span>
+    </div>
+    <div class="kpi" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <span class="kpi-label">Thị trường (${b.market.score}/20)</span>
+      <strong class="kpi-val" style="font-size:16px">${b.market.regime}</strong>
+      <span class="kpi-sub">Độ rộng >EMA20: ${b.market.breadth_pct}%</span>
+    </div>
+    <div class="kpi" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:10px 12px">
+      <span class="kpi-label">Rủi ro (${b.risk.score}/10)</span>
+      <strong class="kpi-val" style="font-size:16px">ATR ${b.risk.atr_pct}%</strong>
+      <span class="kpi-sub">GTGD TB: ${b.risk.avg_value_bn} tỷ/phiên</span>
+    </div>
+  `;
+}
+
+async function loadScores() {
+  const btn = $("btn-refresh-scores");
+  btn.disabled = true;
+  btn.textContent = "Đang quét...";
+  try {
+    const res = await api("/api/scores");
+    cachedScores = res.scores || [];
+    const tbody = $("scores-tbody");
+    tbody.innerHTML = cachedScores
+      .map((s, idx) => {
+        const tagCls = s.rating_level === "buy" ? "buy" : s.rating_level === "sell" ? "sell" : "lock";
+        return `
+        <tr data-score-idx="${idx}" style="cursor:pointer">
+          <td>${idx + 1}</td>
+          <td><strong>${s.symbol}</strong></td>
+          <td>${s.exchange} · ${s.sector}</td>
+          <td class="num">${fmtNum(s.price)}</td>
+          <td class="num"><strong>${s.total_score.toFixed(1)}</strong></td>
+          <td><span class="tag ${tagCls}">${s.rating}</span></td>
+          <td class="num">${s.breakdown.technical.score}/35</td>
+          <td class="num">${s.breakdown.fundamental.score}/35</td>
+          <td class="num">${s.breakdown.market.score}/20</td>
+          <td class="num">${s.breakdown.risk.score}/10</td>
+          <td class="num neg">${fmtNum(s.stop_loss)}</td>
+          <td class="num pos">${fmtNum(s.take_profit)}</td>
+        </tr>`;
+      })
+      .join("");
+    tbody.querySelectorAll("tr[data-score-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => renderScoreDetail(cachedScores[parseInt(tr.dataset.scoreIdx, 10)]));
+    });
+    if (cachedScores.length) renderScoreDetail(cachedScores[0]);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Quét toàn bộ mã";
+  }
 }
 
 async function runValidation() {
@@ -506,6 +592,34 @@ async function init() {
   $("btn-run-backtest").addEventListener("click", runBacktest);
   $("btn-run-compare").addEventListener("click", runCompare);
   $("btn-run-validate").addEventListener("click", runValidation);
+  $("btn-refresh-scores").addEventListener("click", loadScores);
+
+  $("btn-risk-save").addEventListener("click", async () => {
+    try {
+      const st = await api("/api/bot/risk", {
+        method: "POST",
+        body: JSON.stringify({
+          max_drawdown_limit_pct: parseFloat($("risk-dd").value) / 100.0,
+          max_single_alloc_pct: parseFloat($("risk-single").value) / 100.0,
+          min_cash_reserve_pct: parseFloat($("risk-cash").value) / 100.0,
+        }),
+      });
+      renderBotState(st);
+      showToast("Đã cập nhật giới hạn quản trị rủi ro.");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("btn-cb-reset").addEventListener("click", async () => {
+    try {
+      const st = await api("/api/bot/reset-breaker", { method: "POST" });
+      renderBotState(st);
+      showToast("Đã gỡ ngắt mạch Circuit Breaker.");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
 
   $("btn-bot-save").addEventListener("click", async () => {
     try {
