@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import backtest, broker, market_data, scoring, strategies
+from . import backtest, broker, game, market_data, scoring, strategies
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -98,6 +98,28 @@ class ManualOrderRequest(BaseModel):
 
 class ResetRequest(BaseModel):
     initial_cash: float = Field(default=200_000_000.0, ge=1_000_000.0)
+
+
+class GameStartRequest(BaseModel):
+    symbol: str = "RANDOM"
+    initial_cash: float = Field(default=100_000_000.0, ge=5_000_000.0)
+    play_bars: int = Field(default=80, ge=30, le=180)
+    source: str = "auto"
+
+
+class GameStepRequest(BaseModel):
+    game_id: str
+    days: int = Field(default=1, ge=1, le=30)
+
+
+class GameTradeRequest(BaseModel):
+    game_id: str
+    side: str
+    alloc_pct: float = Field(default=0.5, ge=0.05, le=1.0)
+
+
+class GameFinishRequest(BaseModel):
+    game_id: str
 
 
 @app.get("/api/health")
@@ -302,6 +324,43 @@ def api_bot_order(req: ManualOrderRequest) -> Dict[str, object]:
 @app.post("/api/bot/reset")
 def api_bot_reset(req: ResetRequest) -> Dict[str, object]:
     return paper_broker.reset_account(req.initial_cash)
+
+
+@app.post("/api/game/start")
+def api_game_start(req: GameStartRequest) -> Dict[str, object]:
+    try:
+        return game.create_game(
+            symbol=req.symbol,
+            initial_cash=req.initial_cash,
+            play_bars=req.play_bars,
+            source=req.source,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/game/step")
+def api_game_step(req: GameStepRequest) -> Dict[str, object]:
+    try:
+        return game.step_game(game_id=req.game_id, days=req.days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/game/trade")
+def api_game_trade(req: GameTradeRequest) -> Dict[str, object]:
+    try:
+        return game.trade_game(game_id=req.game_id, side=req.side, alloc_pct=req.alloc_pct)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/game/finish")
+def api_game_finish(req: GameFinishRequest) -> Dict[str, object]:
+    try:
+        return game.finish_game(game_id=req.game_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/")

@@ -23,6 +23,7 @@
       <button id="tab-compare" class="tab" data-tab="compare" role="tab" aria-selected="false">So sánh chiến lược</button>
       <button id="tab-validate" class="tab" data-tab="validate" role="tab" aria-selected="false">Kiểm định &amp; Walk-Forward</button>
       <button id="tab-score" class="tab" data-tab="score" role="tab" aria-selected="false">Trade Score (0–100)</button>
+      <button id="tab-game" class="tab" data-tab="game" role="tab" aria-selected="false">Chơi thử (Replay)</button>
       <button id="tab-bot" class="tab" data-tab="bot" role="tab" aria-selected="false">Bot Giao dịch (Paper)</button>
     </nav>
 
@@ -439,6 +440,149 @@
           <span id="score-detail-meta" class="hint"></span>
         </div>
         <div id="score-detail-grid" class="kpi-grid four" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2.9: BLIND REPLAY TRADING GAME (CHƠI THỬ) -->
+    <section id="panel-game" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="compare-toolbar">
+          <div class="field inline">
+            <label for="game-symbol">Mã CP</label>
+            <select id="game-symbol">
+              <option value="RANDOM" selected>Ngẫu nhiên (Thử thách)</option>
+            </select>
+          </div>
+          <div class="field inline">
+            <label for="game-bars">Số phiên chơi</label>
+            <select id="game-bars">
+              <option value="60">60 phiên</option>
+              <option value="80" selected>80 phiên</option>
+              <option value="120">120 phiên</option>
+            </select>
+          </div>
+          <div class="field inline">
+            <label for="game-cash">Vốn ảo (VND)</label>
+            <select id="game-cash">
+              <option value="100000000" selected>100,000,000 ₫</option>
+              <option value="200000000">200,000,000 ₫</option>
+              <option value="500000000">500,000,000 ₫</option>
+            </select>
+          </div>
+          <button id="btn-game-start" class="btn btn-primary">Bắt đầu ván mới</button>
+          <span id="game-progress" class="hint" style="margin-left:auto">Phím tắt: Space = Qua phiên +1</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid four" style="margin-top:16px">
+        <div class="kpi card">
+          <span class="kpi-label">Tài sản (NAV)</span>
+          <strong id="game-nav" class="kpi-val">—</strong>
+          <span id="game-ret" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Tiền mặt khả dụng</span>
+          <strong id="game-cash-val" class="kpi-val">—</strong>
+          <span id="game-dd" class="kpi-sub">Max DD: 0.00%</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Vị thế đang giữ</span>
+          <strong id="game-pos-val" class="kpi-val">0 CP</strong>
+          <span id="game-pos-status" class="kpi-sub">Chưa có lệnh mở</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Tiến độ phiên</span>
+          <strong id="game-step-val" class="kpi-val">0 / 0</strong>
+          <span id="game-date-val" class="kpi-sub">—</span>
+        </div>
+      </div>
+
+      <!-- End of game scorecard (hidden until finished) -->
+      <div id="game-summary-card" class="card hidden" style="margin-top:16px;border-color:rgba(56,189,248,0.45)">
+        <div class="section-head">
+          <h2>Kết quả ván chơi thử</h2>
+          <span id="game-badge" class="tag buy">—</span>
+        </div>
+        <div class="kpi-grid four" style="margin-top:10px">
+          <div class="kpi" style="background:var(--bg-input);border-radius:8px;padding:10px 12px">
+            <span class="kpi-label">Bạn đạt được</span>
+            <strong id="sum-user-ret" class="kpi-val" style="font-size:18px">—</strong>
+          </div>
+          <div class="kpi" style="background:var(--bg-input);border-radius:8px;padding:10px 12px">
+            <span class="kpi-label">Buy &amp; Hold</span>
+            <strong id="sum-bh-ret" class="kpi-val" style="font-size:18px">—</strong>
+          </div>
+          <div class="kpi" style="background:var(--bg-input);border-radius:8px;padding:10px 12px">
+            <span class="kpi-label">Bot EMA 12/26</span>
+            <strong id="sum-bot-ret" class="kpi-val" style="font-size:18px">—</strong>
+          </div>
+          <div class="kpi" style="background:var(--bg-input);border-radius:8px;padding:10px 12px">
+            <span class="kpi-label">Số lệnh / Win Rate</span>
+            <strong id="sum-stats" class="kpi-val" style="font-size:18px">—</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="card chart-card" style="margin-top:16px">
+        <div class="chart-header">
+          <div class="chart-title-group">
+            <h2 id="game-chart-title">Biểu đồ Replay ẩn tương lai</h2>
+            <span id="game-price-readout" class="readout">Bấm "Bắt đầu ván mới" để luyện giao dịch</span>
+          </div>
+          <div class="legend">
+            <span><i class="dot" style="background:#38bdf8"></i>EMA 12</span>
+            <span><i class="dot" style="background:#f5b041"></i>EMA 26</span>
+            <span><i class="dot" style="background:#16c784"></i>MUA</span>
+            <span><i class="dot" style="background:#ea3943"></i>BÁN</span>
+          </div>
+        </div>
+        <div class="canvas-wrap tall">
+          <canvas id="game-canvas"></canvas>
+        </div>
+
+        <div class="compare-toolbar" style="margin-top:12px;justify-content:space-between">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label for="game-alloc" class="hint">Tỷ trọng:</label>
+            <select id="game-alloc" style="width:auto;min-width:92px">
+              <option value="0.25">25%</option>
+              <option value="0.5" selected>50%</option>
+              <option value="1.0">100%</option>
+            </select>
+            <button id="btn-game-buy" class="btn btn-buy sm">MUA</button>
+            <button id="btn-game-sell" class="btn btn-sell sm">BÁN</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-game-next1" class="btn btn-primary sm">Qua phiên +1</button>
+            <button id="btn-game-next5" class="btn btn-secondary sm">Tua +5 phiên</button>
+            <button id="btn-game-auto" class="btn btn-secondary sm">Auto-Play</button>
+            <button id="btn-game-finish" class="btn btn-danger sm">Kết thúc</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="charts-split" style="margin-top:16px">
+        <div class="card table-card">
+          <div class="section-head"><h3>Lệnh đã đóng trong ván</h3></div>
+          <div class="table-scroll short">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ngày mua</th>
+                  <th>Ngày bán</th>
+                  <th class="num">KL</th>
+                  <th class="num">Giá mua</th>
+                  <th class="num">Giá bán</th>
+                  <th class="num">Lãi / Lỗ</th>
+                </tr>
+              </thead>
+              <tbody id="game-trades-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card table-card">
+          <div class="section-head"><h3>Nhật ký phiên chơi</h3></div>
+          <div id="game-logs-list" class="logs-list"></div>
+        </div>
       </div>
     </section>
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend import backtest, broker, indicators, market_data, scoring, strategies
+from backend import backtest, broker, game, indicators, market_data, scoring, strategies
 
 
 class TestVNQuantBot(unittest.TestCase):
@@ -109,6 +109,37 @@ class TestVNQuantBot(unittest.TestCase):
         self.assertEqual(len(board), len(market_data.list_symbols()))
         scores = [x["total_score"] for x in board]
         self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_replay_game_flow(self) -> None:
+        g = game.create_game(symbol="FPT", initial_cash=100_000_000.0, play_bars=40, warmup_bars=40, source="synthetic")
+        gid = g["game_id"]
+        self.assertFalse(g["finished"])
+        self.assertEqual(g["step"], 0)
+        self.assertEqual(len(g["visible_bars"]), 41)
+
+        # Buy 50%
+        g = game.trade_game(gid, "BUY", alloc_pct=0.5)
+        self.assertIsNotNone(g["position"])
+        self.assertEqual(g["position"]["shares"] % 100, 0)
+        self.assertEqual(g["position"]["t_plus_remaining"], 2)
+
+        # Cannot sell immediately due to T+2 lock
+        with self.assertRaises(ValueError):
+            game.trade_game(gid, "SELL", alloc_pct=1.0)
+
+        # Step forward 2 sessions to unlock T+2
+        g = game.step_game(gid, days=2)
+        self.assertEqual(g["position"]["t_plus_remaining"], 0)
+        g = game.trade_game(gid, "SELL", alloc_pct=1.0)
+        self.assertIsNone(g["position"])
+        self.assertEqual(len(g["trades"]), 1)
+
+        # Finish game and verify scorecard vs Buy & Hold and EMA Bot
+        g = game.finish_game(gid)
+        self.assertTrue(g["finished"])
+        self.assertIn("summary", g)
+        self.assertIn("buy_hold_return_pct", g["summary"])
+        self.assertIn("bot_return_pct", g["summary"])
 
     def test_atr_and_position_sizing(self) -> None:
         atr_vals = indicators.atr(self.bars, period=14)

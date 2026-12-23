@@ -63,6 +63,7 @@ function populateSelects() {
   $("val-symbol").value = "FPT";
   $("bot-symbol").value = "FPT";
   $("ord-symbol").value = "FPT";
+  $("game-symbol").innerHTML = `<option value="RANDOM" selected>Ngẫu nhiên (Thử thách)</option>` + symOpts;
 
   const stratOpts = state.strategies
     .map((st) => `<option value="${st.id}">${st.name}</option>`)
@@ -409,11 +410,179 @@ function bindTabs() {
         runValidation();
       } else if (target === "score") {
         loadScores();
+      } else if (target === "game") {
+        if (!gameState) startGame();
+        else setTimeout(() => VNCharts.drawCandlestickChart($("game-canvas"), gameState.visible_bars, gameState.overlays, gameState.markers, -1), 20);
       } else if (target === "bot") {
         loadBotState();
       }
     });
   });
+}
+
+let gameState = null;
+let gameAutoTimer = null;
+
+function stopGameAuto() {
+  if (gameAutoTimer) {
+    clearInterval(gameAutoTimer);
+    gameAutoTimer = null;
+    const btn = $("btn-game-auto");
+    if (btn) btn.textContent = "Auto-Play";
+  }
+}
+
+function renderGame(g) {
+  gameState = g;
+  $("game-nav").textContent = fmtVnd(g.nav);
+  $("game-ret").textContent = `Lợi nhuận: ${fmtPct(g.total_return_pct)}`;
+  $("game-ret").className = `kpi-sub ${clsSign(g.total_return_pct)}`;
+  $("game-cash-val").textContent = fmtVnd(g.cash);
+  $("game-dd").textContent = `Max DD: ${g.max_drawdown_pct.toFixed(2)}%`;
+
+  if (g.position) {
+    const p = g.position;
+    $("game-pos-val").textContent = `${fmtNum(p.shares)} CP`;
+    const lockTxt = p.t_plus_remaining > 0 ? `Chờ về T+${p.t_plus_remaining}` : "T+0 Sẵn sàng";
+    $("game-pos-status").textContent = `${fmtPct(p.unrealized_pct)} · ${lockTxt}`;
+    $("game-pos-status").className = `kpi-sub ${p.t_plus_remaining > 0 ? "warn" : clsSign(p.unrealized_pct)}`;
+  } else {
+    $("game-pos-val").textContent = "0 CP";
+    $("game-pos-status").textContent = "Chưa có lệnh mở";
+    $("game-pos-status").className = "kpi-sub";
+  }
+
+  $("game-step-val").textContent = `${g.step} / ${g.total_steps}`;
+  $("game-date-val").textContent = g.current_date;
+
+  let flagTxt = "";
+  if (g.limit_flag === "CEILING") flagTxt = " · KỊCH TRẦN";
+  else if (g.limit_flag === "FLOOR") flagTxt = " · KỊCH SÀN";
+  $("game-chart-title").textContent = `${g.symbol} · ${g.info.name} (${g.info.exchange})${flagTxt}`;
+  $("game-price-readout").textContent = `Giá đóng cửa phiên: ${fmtNum(g.current_price)} ₫ · Phí & Thuế: ${fmtVnd(g.total_fees_taxes)}`;
+
+  VNCharts.drawCandlestickChart($("game-canvas"), g.visible_bars, g.overlays, g.markers, -1);
+
+  const dis = g.finished;
+  ["btn-game-buy", "btn-game-sell", "btn-game-next1", "btn-game-next5", "btn-game-auto", "btn-game-finish"].forEach((id) => {
+    $(id).disabled = dis;
+  });
+
+  if (g.finished && g.summary) {
+    stopGameAuto();
+    const sm = g.summary;
+    $("game-summary-card").classList.remove("hidden");
+    const badge = $("game-badge");
+    badge.textContent = sm.badge;
+    badge.className = `tag ${sm.badge_level === "buy" ? "buy" : sm.badge_level === "sell" ? "sell" : "lock"}`;
+    $("sum-user-ret").textContent = fmtPct(sm.user_return_pct);
+    $("sum-user-ret").className = `kpi-val ${clsSign(sm.user_return_pct)}`;
+    $("sum-bh-ret").textContent = fmtPct(sm.buy_hold_return_pct);
+    $("sum-bh-ret").className = `kpi-val ${clsSign(sm.buy_hold_return_pct)}`;
+    $("sum-bot-ret").textContent = fmtPct(sm.bot_return_pct);
+    $("sum-bot-ret").className = `kpi-val ${clsSign(sm.bot_return_pct)}`;
+    $("sum-stats").textContent = `${sm.total_trades} lệnh · ${sm.win_rate_pct.toFixed(0)}%`;
+  } else {
+    $("game-summary-card").classList.add("hidden");
+  }
+
+  const tbody = $("game-trades-tbody");
+  if (!g.trades.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">Chưa có lệnh nào đóng trong ván này.</td></tr>`;
+  } else {
+    tbody.innerHTML = g.trades
+      .slice()
+      .reverse()
+      .map(
+        (t) => `
+        <tr>
+          <td>${t.entry_date}</td>
+          <td>${t.exit_date}</td>
+          <td class="num">${fmtNum(t.shares)}</td>
+          <td class="num">${fmtNum(t.entry_price)}</td>
+          <td class="num">${fmtNum(t.exit_price)}</td>
+          <td class="num ${clsSign(t.pnl)}">${t.pnl >= 0 ? "+" : ""}${fmtNum(t.pnl)} (${fmtPct(t.pnl_pct)})</td>
+        </tr>`
+      )
+      .join("");
+  }
+
+  $("game-logs-list").innerHTML = g.logs
+    .map((msg) => `<div class="log-item"><span>${msg}</span></div>`)
+    .join("");
+}
+
+async function startGame() {
+  stopGameAuto();
+  try {
+    const g = await api("/api/game/start", {
+      method: "POST",
+      body: JSON.stringify({
+        symbol: $("game-symbol").value,
+        initial_cash: parseFloat($("game-cash").value),
+        play_bars: parseInt($("game-bars").value, 10),
+        source: "auto",
+      }),
+    });
+    renderGame(g);
+    showToast(`Bắt đầu ván chơi thử ${g.symbol}! Chúc bạn giao dịch kỷ luật.`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function stepGame(days = 1) {
+  if (!gameState || gameState.finished) return;
+  try {
+    const g = await api("/api/game/step", {
+      method: "POST",
+      body: JSON.stringify({ game_id: gameState.game_id, days }),
+    });
+    renderGame(g);
+  } catch (err) {
+    stopGameAuto();
+    showToast(err.message, true);
+  }
+}
+
+async function tradeGame(side) {
+  if (!gameState || gameState.finished) return;
+  try {
+    const g = await api("/api/game/trade", {
+      method: "POST",
+      body: JSON.stringify({
+        game_id: gameState.game_id,
+        side,
+        alloc_pct: parseFloat($("game-alloc").value),
+      }),
+    });
+    renderGame(g);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function finishGame() {
+  if (!gameState || gameState.finished) return;
+  stopGameAuto();
+  try {
+    const g = await api("/api/game/finish", {
+      method: "POST",
+      body: JSON.stringify({ game_id: gameState.game_id }),
+    });
+    renderGame(g);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function toggleGameAuto() {
+  if (gameAutoTimer) {
+    stopGameAuto();
+  } else if (gameState && !gameState.finished) {
+    $("btn-game-auto").textContent = "Tạm dừng";
+    gameAutoTimer = setInterval(() => stepGame(1), 700);
+  }
 }
 
 let cachedScores = [];
@@ -593,6 +762,22 @@ async function init() {
   $("btn-run-compare").addEventListener("click", runCompare);
   $("btn-run-validate").addEventListener("click", runValidation);
   $("btn-refresh-scores").addEventListener("click", loadScores);
+  $("btn-game-start").addEventListener("click", startGame);
+  $("btn-game-buy").addEventListener("click", () => tradeGame("BUY"));
+  $("btn-game-sell").addEventListener("click", () => tradeGame("SELL"));
+  $("btn-game-next1").addEventListener("click", () => stepGame(1));
+  $("btn-game-next5").addEventListener("click", () => stepGame(5));
+  $("btn-game-auto").addEventListener("click", toggleGameAuto);
+  $("btn-game-finish").addEventListener("click", finishGame);
+
+  document.addEventListener("keydown", (e) => {
+    const activeGame = $("panel-game").classList.contains("active");
+    if (!activeGame || !gameState || gameState.finished) return;
+    if (e.code === "Space" && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") {
+      e.preventDefault();
+      stepGame(1);
+    }
+  });
 
   $("btn-risk-save").addEventListener("click", async () => {
     try {
