@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VNQuantBot — Backtest & Bot Giao Dịch Chứng Khoán Việt Nam</title>
+  <meta name="description" content="Nền tảng backtest chiến lược và bot giao dịch giả lập chuẩn thị trường chứng khoán Việt Nam (T+2, lô 100, biên độ trần/sàn, phí & thuế)." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%2316c784'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M8 21l5-6 4 3 7-8' stroke='%2306131c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1 class="brand-title">VNQuantBot</h1>
+        <p class="brand-sub">Chứng khoán Việt Nam · Backtest &amp; Auto-Trading</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Điều hướng chính">
+      <button id="tab-backtest" class="tab active" data-tab="backtest" role="tab" aria-selected="true">Backtest &amp; Biểu đồ</button>
+      <button id="tab-compare" class="tab" data-tab="compare" role="tab" aria-selected="false">So sánh chiến lược</button>
+      <button id="tab-validate" class="tab" data-tab="validate" role="tab" aria-selected="false">Kiểm định &amp; Walk-Forward</button>
+      <button id="tab-bot" class="tab" data-tab="bot" role="tab" aria-selected="false">Bot Giao dịch (Paper)</button>
+    </nav>
+
+    <div class="status-group">
+      <span id="data-source-pill" class="data-badge">Dữ liệu: Đang tải...</span>
+      <span id="bot-status-pill" class="bot-badge off">Bot: Tạm dừng</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- TAB 1: BACKTEST & CHART -->
+    <section id="panel-backtest" class="tab-panel active" role="tabpanel">
+      <div class="layout-grid">
+        <aside class="sidebar card">
+          <div class="section-head">
+            <h2>Cấu hình Backtest</h2>
+            <span class="hint">HOSE ±7% · HNX ±10%</span>
+          </div>
+
+          <div class="field">
+            <label for="bt-symbol">Mã cổ phiếu</label>
+            <select id="bt-symbol"></select>
+          </div>
+
+          <div class="field">
+            <label for="bt-strategy">Chiến lược giao dịch</label>
+            <select id="bt-strategy"></select>
+            <p id="bt-strategy-desc" class="field-desc"></p>
+          </div>
+
+          <div id="bt-dynamic-params" class="params-grid"></div>
+
+          <div class="divider"></div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="bt-bars">Số phiên</label>
+              <select id="bt-bars">
+                <option value="180">180 phiên (~9 tháng)</option>
+                <option value="252">252 phiên (~1 năm)</option>
+                <option value="360" selected>360 phiên (~1.5 năm)</option>
+                <option value="500">500 phiên (~2 năm)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bt-source">Nguồn dữ liệu</label>
+              <select id="bt-source">
+                <option value="auto" selected>Tự động (Live/Sim)</option>
+                <option value="synthetic">Mô phỏng chuẩn VN</option>
+                <option value="live">DNSE Live API</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="bt-capital">Vốn ban đầu (VND)</label>
+              <input id="bt-capital" type="number" step="10000000" min="1000000" value="100000000" />
+            </div>
+            <div class="field">
+              <label for="bt-settlement">Chu kỳ T+</label>
+              <select id="bt-settlement">
+                <option value="2" selected>T+2 (Chuẩn VN)</option>
+                <option value="3">T+3</option>
+                <option value="0">T+0 (So sánh)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="bt-sl">Cắt lỗ (%)</label>
+              <input id="bt-sl" type="number" step="0.5" min="0" max="50" value="7" />
+            </div>
+            <div class="field">
+              <label for="bt-tp">Chốt lời (%)</label>
+              <input id="bt-tp" type="number" step="0.5" min="0" max="200" value="18" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="bt-size">Tỷ trọng tối đa (%)</label>
+              <input id="bt-size" type="number" step="5" min="10" max="100" value="95" />
+            </div>
+            <div class="field">
+              <label for="bt-fee">Phí môi giới (%)</label>
+              <input id="bt-fee" type="number" step="0.01" min="0" max="2" value="0.15" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="bt-exec">Chế độ khớp</label>
+              <select id="bt-exec">
+                <option value="next_open" selected>Next Open (Chuẩn)</option>
+                <option value="same_close">Same Close (ATC)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bt-sizing">Cách tính KL</label>
+              <select id="bt-sizing">
+                <option value="fixed_pct" selected>Tỷ trọng vốn</option>
+                <option value="fixed_fractional">Fixed Fractional</option>
+                <option value="atr">ATR Volatility</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field hidden" id="bt-risk-wrap">
+            <label for="bt-risk">Rủi ro tối đa / lệnh (% NAV)</label>
+            <input id="bt-risk" type="number" step="0.5" min="0.5" max="10" value="2" />
+          </div>
+
+          <label class="checkbox-row" for="bt-limits">
+            <input id="bt-limits" type="checkbox" checked />
+            <span>Áp dụng chặn khớp trần/sàn &amp; thuế bán 0.1%</span>
+          </label>
+
+          <button id="btn-run-backtest" class="btn btn-primary full-width">Chạy Backtest</button>
+        </aside>
+
+        <div class="main-col">
+          <!-- KPI Strip -->
+          <div id="kpi-grid" class="kpi-grid">
+            <div class="kpi card">
+              <span class="kpi-label">Lợi nhuận ròng</span>
+              <strong id="kpi-return" class="kpi-val">—</strong>
+              <span id="kpi-profit-vnd" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">So với Buy &amp; Hold</span>
+              <strong id="kpi-alpha" class="kpi-val">—</strong>
+              <span id="kpi-bh" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">Max Drawdown</span>
+              <strong id="kpi-dd" class="kpi-val">—</strong>
+              <span id="kpi-cagr" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">Sharpe Ratio</span>
+              <strong id="kpi-sharpe" class="kpi-val">—</strong>
+              <span id="kpi-fees" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi card">
+              <span class="kpi-label">Tỷ lệ thắng (Win Rate)</span>
+              <strong id="kpi-winrate" class="kpi-val">—</strong>
+              <span id="kpi-trades" class="kpi-sub">—</span>
+            </div>
+          </div>
+
+          <!-- Candlestick Chart Card -->
+          <div class="card chart-card">
+            <div class="chart-header">
+              <div class="chart-title-group">
+                <h2 id="chart-symbol-title">FPT · HOSE</h2>
+                <span id="chart-ohlc-readout" class="readout">Di chuột lên biểu đồ để xem chi tiết</span>
+              </div>
+              <div id="chart-legend" class="legend"></div>
+            </div>
+            <div class="canvas-wrap tall">
+              <canvas id="candle-canvas"></canvas>
+            </div>
+            <div id="subchart-wrap" class="canvas-wrap sub hidden">
+              <div id="subchart-label" class="subchart-label"></div>
+              <canvas id="subchart-canvas"></canvas>
+            </div>
+          </div>
+
+          <!-- Equity & Drawdown Card -->
+          <div class="charts-split">
+            <div class="card chart-card">
+              <div class="chart-header">
+                <h3>Đường cong vốn (Equity Curve)</h3>
+                <div class="legend">
+                  <span><i class="dot" style="background:#38bdf8"></i>Chiến lược</span>
+                  <span><i class="dot" style="background:#64748b"></i>Buy &amp; Hold</span>
+                </div>
+              </div>
+              <div class="canvas-wrap med">
+                <canvas id="equity-canvas"></canvas>
+              </div>
+            </div>
+            <div class="card chart-card">
+              <div class="chart-header">
+                <h3>Mức sụt giảm tài khoản (Drawdown %)</h3>
+                <span class="hint">Rủi ro đỉnh-đáy</span>
+              </div>
+              <div class="canvas-wrap med">
+                <canvas id="drawdown-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trade Log -->
+          <div class="card table-card">
+            <div class="section-head">
+              <h3>Nhật ký giao dịch đã đóng</h3>
+              <span id="open-pos-note" class="hint"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ngày mua</th>
+                    <th>Ngày bán</th>
+                    <th class="num">KL (CP)</th>
+                    <th class="num">Giá mua</th>
+                    <th class="num">Giá bán</th>
+                    <th class="num">Nắm giữ</th>
+                    <th class="num">Phí &amp; Thuế</th>
+                    <th class="num">Lãi / Lỗ</th>
+                    <th>Lý do thoát lệnh</th>
+                  </tr>
+                </thead>
+                <tbody id="trades-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: COMPARE STRATEGIES -->
+    <section id="panel-compare" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="compare-toolbar">
+          <div class="field inline">
+            <label for="cmp-symbol">Mã cổ phiếu</label>
+            <select id="cmp-symbol"></select>
+          </div>
+          <div class="field inline">
+            <label for="cmp-bars">Số phiên</label>
+            <select id="cmp-bars">
+              <option value="252">252 phiên</option>
+              <option value="360" selected>360 phiên</option>
+              <option value="500">500 phiên</option>
+            </select>
+          </div>
+          <div class="field inline">
+            <label for="cmp-capital">Vốn (VND)</label>
+            <input id="cmp-capital" type="number" step="10000000" value="100000000" />
+          </div>
+          <button id="btn-run-compare" class="btn btn-primary">So sánh tất cả chiến lược</button>
+        </div>
+      </div>
+
+      <div class="card table-card" style="margin-top:16px">
+        <div class="section-head">
+          <h2>Bảng xếp hạng hiệu quả chiến lược</h2>
+          <span id="cmp-meta" class="hint">Chuẩn T+2 · Lô 100 · Phí 0.15% · Thuế bán 0.1%</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Chiến lược</th>
+                <th class="num">Lợi nhuận %</th>
+                <th class="num">Alpha vs B&amp;H</th>
+                <th class="num">CAGR %</th>
+                <th class="num">Max DD %</th>
+                <th class="num">Sharpe</th>
+                <th class="num">Win Rate</th>
+                <th class="num">Profit Factor</th>
+                <th class="num">Số lệnh</th>
+              </tr>
+            </thead>
+            <tbody id="compare-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2.5: VALIDATION & WALK-FORWARD -->
+    <section id="panel-validate" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <div class="compare-toolbar">
+          <div class="field inline">
+            <label for="val-symbol">Mã CP</label>
+            <select id="val-symbol"></select>
+          </div>
+          <div class="field inline">
+            <label for="val-strategy">Chiến lược</label>
+            <select id="val-strategy"></select>
+          </div>
+          <div class="field inline">
+            <label for="val-bars">Số phiên</label>
+            <select id="val-bars">
+              <option value="360">360 phiên</option>
+              <option value="500" selected>500 phiên</option>
+            </select>
+          </div>
+          <button id="btn-run-validate" class="btn btn-primary">Chạy Kiểm định Lookahead &amp; Walk-Forward</button>
+        </div>
+      </div>
+
+      <div class="charts-split" style="margin-top:16px">
+        <div class="card table-card">
+          <div class="section-head">
+            <h2>1. Kiểm toán Lookahead Bias (Shift &amp; Truncation)</h2>
+            <span id="audit-trunc-badge" class="tag lock">Chưa chạy</span>
+          </div>
+          <p id="audit-trunc-note" class="field-desc" style="margin-bottom:10px">Kiểm tra xem dữ liệu tương lai có làm sai lệch lệnh quá khứ hay không và đo độ suy giảm khi trễ khớp +1 phiên.</p>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Chế độ khớp</th>
+                  <th class="num">LN %</th>
+                  <th class="num">Sharpe</th>
+                  <th class="num">PF</th>
+                  <th class="num">Win %</th>
+                  <th class="num">Max DD</th>
+                  <th class="num">Lệnh</th>
+                </tr>
+              </thead>
+              <tbody id="audit-shift-tbody"></tbody>
+            </table>
+          </div>
+          <p id="audit-shift-note" class="field-desc" style="margin-top:8px"></p>
+        </div>
+
+        <div class="card table-card">
+          <div class="section-head">
+            <h2>2. Đánh giá Walk-Forward (Chống Overfitting)</h2>
+            <span id="wf-verdict-badge" class="tag lock">Chưa chạy</span>
+          </div>
+          <div class="kpi-grid four" style="margin:10px 0">
+            <div class="kpi" style="padding:8px 10px;background:var(--bg-input);border-radius:6px">
+              <span class="kpi-label">IS TB</span>
+              <strong id="wf-is-ret" class="kpi-val" style="font-size:16px">—</strong>
+            </div>
+            <div class="kpi" style="padding:8px 10px;background:var(--bg-input);border-radius:6px">
+              <span class="kpi-label">OOS TB</span>
+              <strong id="wf-oos-ret" class="kpi-val" style="font-size:16px">—</strong>
+            </div>
+            <div class="kpi" style="padding:8px 10px;background:var(--bg-input);border-radius:6px">
+              <span class="kpi-label">WFE Ratio</span>
+              <strong id="wf-wfe" class="kpi-val" style="font-size:16px">—</strong>
+            </div>
+            <div class="kpi" style="padding:8px 10px;background:var(--bg-input);border-radius:6px">
+              <span class="kpi-label">OOS/IS Sharpe</span>
+              <strong id="wf-sharpe-ratio" class="kpi-val" style="font-size:16px">—</strong>
+            </div>
+          </div>
+          <p id="wf-verdict-note" class="field-desc" style="margin-bottom:8px"></p>
+        </div>
+      </div>
+
+      <div class="card table-card" style="margin-top:16px">
+        <div class="section-head">
+          <h3>Chi tiết từng Fold Walk-Forward (Rolling Window · Purge T+2)</h3>
+          <span class="hint">Train: 160 phiên · Purge: 2 phiên · Test OOS: 60 phiên</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fold</th>
+                <th>Giai đoạn Train (IS)</th>
+                <th>Giai đoạn Test (OOS)</th>
+                <th>Tham số tối ưu (IS)</th>
+                <th class="num">IS LN %</th>
+                <th class="num">OOS LN %</th>
+                <th class="num">IS Sharpe</th>
+                <th class="num">OOS Sharpe</th>
+                <th class="num">Lệnh OOS</th>
+              </tr>
+            </thead>
+            <tbody id="wf-folds-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PAPER TRADING BOT -->
+    <section id="panel-bot" class="tab-panel" role="tabpanel">
+      <div class="kpi-grid four">
+        <div class="kpi card">
+          <span class="kpi-label">Tổng tài sản (NAV)</span>
+          <strong id="bot-nav" class="kpi-val">—</strong>
+          <span id="bot-ret" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Tiền mặt khả dụng</span>
+          <strong id="bot-cash" class="kpi-val">—</strong>
+          <span class="kpi-sub">Vốn ảo SQLite</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Giá trị cổ phiếu</span>
+          <strong id="bot-mv" class="kpi-val">—</strong>
+          <span id="bot-pos-count" class="kpi-sub">0 mã nắm giữ</span>
+        </div>
+        <div class="kpi card">
+          <span class="kpi-label">Điều khiển Bot</span>
+          <div class="bot-controls-inline">
+            <button id="btn-bot-toggle" class="btn btn-primary sm">Bật Bot</button>
+            <button id="btn-bot-step" class="btn btn-secondary sm">Quét phiên mới</button>
+            <button id="btn-bot-reset" class="btn btn-danger sm">Reset</button>
+          </div>
+          <span id="bot-last-scan" class="kpi-sub">Sẵn sàng mô phỏng</span>
+        </div>
+      </div>
+
+      <div class="layout-grid bot-grid">
+        <aside class="card sidebar">
+          <div class="section-head">
+            <h3>Cấu hình Bot tự động</h3>
+          </div>
+          <div class="field">
+            <label for="bot-symbol">Mã theo dõi</label>
+            <select id="bot-symbol"></select>
+          </div>
+          <div class="field">
+            <label for="bot-strategy">Chiến lược thực thi</label>
+            <select id="bot-strategy"></select>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="bot-alloc">Tỷ trọng vốn (%)</label>
+              <input id="bot-alloc" type="number" min="5" max="100" step="5" value="40" />
+            </div>
+            <div class="field">
+              <label for="bot-sl">Cắt lỗ (%)</label>
+              <input id="bot-sl" type="number" min="0" max="50" step="0.5" value="7" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="bot-tp">Chốt lời (%)</label>
+            <input id="bot-tp" type="number" min="0" max="100" step="0.5" value="15" />
+          </div>
+          <button id="btn-bot-save" class="btn btn-secondary full-width">Lưu cấu hình Bot</button>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <h3>Đặt lệnh thủ công (Paper)</h3>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="ord-symbol">Mã CP</label>
+              <select id="ord-symbol"></select>
+            </div>
+            <div class="field">
+              <label for="ord-shares">KL (lô 100)</label>
+              <input id="ord-shares" type="number" min="100" step="100" value="500" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="btn-ord-buy" class="btn btn-buy">MUA</button>
+            <button id="btn-ord-sell" class="btn btn-sell">BÁN</button>
+          </div>
+        </aside>
+
+        <div class="main-col">
+          <div class="card table-card">
+            <div class="section-head">
+              <h3>Danh mục đang nắm giữ</h3>
+              <span class="hint">Theo dõi trạng thái chờ về T+2</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã CP</th>
+                    <th class="num">KL</th>
+                    <th class="num">Giá vốn</th>
+                    <th class="num">Giá hiện tại</th>
+                    <th class="num">Giá trị TT</th>
+                    <th class="num">Lãi / Lỗ</th>
+                    <th>Trạng thái T+</th>
+                  </tr>
+                </thead>
+                <tbody id="bot-positions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="charts-split">
+            <div class="card table-card">
+              <div class="section-head"><h3>Lịch sử khớp lệnh</h3></div>
+              <div class="table-scroll short">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Thời gian</th>
+                      <th>Mã</th>
+                      <th>Lệnh</th>
+                      <th class="num">KL</th>
+                      <th class="num">Giá</th>
+                      <th>Lý do</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bot-orders-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card table-card">
+              <div class="section-head"><h3>Nhật ký hoạt động Bot</h3></div>
+              <div id="bot-logs-list" class="logs-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
