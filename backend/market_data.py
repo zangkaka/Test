@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import os
 import random
 import sqlite3
 import urllib.error
@@ -12,7 +13,12 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional
 
-DB_PATH = Path(__file__).resolve().parent.parent / "trading_data.db"
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = (
+    Path("/tmp/trading_data.db")
+    if os.environ.get("VERCEL") or not os.access(_ROOT_DIR, os.W_OK)
+    else _ROOT_DIR / "trading_data.db"
+)
 
 # Exchange rules: price limits (biên độ trần/sàn) and lot size
 EXCHANGE_RULES: Dict[str, Dict[str, float]] = {

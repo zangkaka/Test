@@ -57,3 +57,21 @@ Chạy kiểm thử:
 ```bash
 python3 -m unittest test_engine.py -v
 ```
+
+## Deploy lên Vercel
+
+Dự án đã được cấu hình sẵn cho **Vercel Serverless Python (FastAPI)** tại region Singapore (`sin1`):
+- `main.py` + `vercel.json` + `.python-version` (`3.12`)
+- SQLite tự động chuyển sang `/tmp/paper_bot.db` trên môi trường read-only của Vercel Serverless.
+- Chế độ **Chơi thử (Replay)** sử dụng `game_token` nén & ký HMAC-SHA256 nên giữ nguyên trạng thái ngay cả khi Vercel cold-start hoặc chuyển đổi giữa nhiều serverless instance.
+
+### Cách 1: Import trực tiếp từ GitHub (Khuyên dùng)
+1. Truy cập: [Import `zangkaka/Test` trên Vercel](https://vercel.com/new/import?s=https%3A%2F%2Fgithub.com%2Fzangkaka%2FTest)
+2. Chọn tài khoản GitHub & repository **`zangkaka/Test`** (`Framework Preset: FastAPI` được nhận diện tự động).
+3. Nhấn **Deploy** — mỗi lần `git push origin main` sau này Vercel sẽ tự động build & cập nhật bản mới.
+
+### Cách 2: Dùng Vercel CLI
+```bash
+npx vercel --prod
+```
+

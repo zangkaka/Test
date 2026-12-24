@@ -536,7 +536,7 @@ async function stepGame(days = 1) {
   try {
     const g = await api("/api/game/step", {
       method: "POST",
-      body: JSON.stringify({ game_id: gameState.game_id, days }),
+      body: JSON.stringify({ game_id: gameState.game_id, days, game_token: gameState.game_token }),
     });
     renderGame(g);
   } catch (err) {
@@ -554,6 +554,7 @@ async function tradeGame(side) {
         game_id: gameState.game_id,
         side,
         alloc_pct: parseFloat($("game-alloc").value),
+        game_token: gameState.game_token,
       }),
     });
     renderGame(g);
@@ -568,7 +569,7 @@ async function finishGame() {
   try {
     const g = await api("/api/game/finish", {
       method: "POST",
-      body: JSON.stringify({ game_id: gameState.game_id }),
+      body: JSON.stringify({ game_id: gameState.game_id, game_token: gameState.game_token }),
     });
     renderGame(g);
   } catch (err) {

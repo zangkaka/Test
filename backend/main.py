@@ -110,16 +110,19 @@ class GameStartRequest(BaseModel):
 class GameStepRequest(BaseModel):
     game_id: str
     days: int = Field(default=1, ge=1, le=30)
+    game_token: Optional[str] = None
 
 
 class GameTradeRequest(BaseModel):
     game_id: str
     side: str
     alloc_pct: float = Field(default=0.5, ge=0.05, le=1.0)
+    game_token: Optional[str] = None
 
 
 class GameFinishRequest(BaseModel):
     game_id: str
+    game_token: Optional[str] = None
 
 
 @app.get("/api/health")
@@ -342,7 +345,7 @@ def api_game_start(req: GameStartRequest) -> Dict[str, object]:
 @app.post("/api/game/step")
 def api_game_step(req: GameStepRequest) -> Dict[str, object]:
     try:
-        return game.step_game(game_id=req.game_id, days=req.days)
+        return game.step_game(game_id=req.game_id, days=req.days, game_token=req.game_token)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -350,7 +353,12 @@ def api_game_step(req: GameStepRequest) -> Dict[str, object]:
 @app.post("/api/game/trade")
 def api_game_trade(req: GameTradeRequest) -> Dict[str, object]:
     try:
-        return game.trade_game(game_id=req.game_id, side=req.side, alloc_pct=req.alloc_pct)
+        return game.trade_game(
+            game_id=req.game_id,
+            side=req.side,
+            alloc_pct=req.alloc_pct,
+            game_token=req.game_token,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -358,7 +366,7 @@ def api_game_trade(req: GameTradeRequest) -> Dict[str, object]:
 @app.post("/api/game/finish")
 def api_game_finish(req: GameFinishRequest) -> Dict[str, object]:
     try:
-        return game.finish_game(game_id=req.game_id)
+        return game.finish_game(game_id=req.game_id, game_token=req.game_token)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -368,4 +376,4 @@ def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR), check_dir=False), name="static")

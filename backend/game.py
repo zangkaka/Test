@@ -8,8 +8,14 @@ is benchmarked against Buy & Hold and the EMA Crossover Bot on the exact same pe
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
+import os
 import random
 import uuid
+import zlib
 from typing import Dict, List, Optional
 
 from . import backtest, indicators, market_data
@@ -19,8 +25,50 @@ SELL_FEE_PCT = 0.0015
 SELL_TAX_PCT = 0.001
 LOT_SIZE = 100
 
-# In-memory active game sessions (sufficient for single-process local/demo use)
+_GAME_SECRET = os.environ.get("VNQUANTBOT_SECRET", "vnquantbot-vercel-replay-key-v1").encode("utf-8")
+
+# In-memory active game sessions (backed up by stateless signed game_token on serverless)
 _GAMES: Dict[str, Dict[str, object]] = {}
+
+
+def _xor_stream(data: bytes, nonce: bytes) -> bytes:
+    out = bytearray(len(data))
+    counter = 0
+    pos = 0
+    while pos < len(data):
+        block = hashlib.sha256(_GAME_SECRET + nonce + counter.to_bytes(4, "big")).digest()
+        chunk_len = min(len(block), len(data) - pos)
+        for i in range(chunk_len):
+            out[pos + i] = data[pos + i] ^ block[i]
+        pos += chunk_len
+        counter += 1
+    return bytes(out)
+
+
+def _encode_game_token(game: Dict[str, object]) -> str:
+    raw = zlib.compress(json.dumps(game, separators=(",", ":")).encode("utf-8"), level=6)
+    nonce = str(game["game_id"]).encode("utf-8")[:12].ljust(12, b"0")
+    cipher = _xor_stream(raw, nonce)
+    payload = nonce + cipher
+    sig = hmac.new(_GAME_SECRET, payload, hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(sig + payload).decode("ascii")
+
+
+def _decode_game_token(token: str) -> Optional[Dict[str, object]]:
+    try:
+        blob = base64.urlsafe_b64decode(token.encode("ascii"))
+        if len(blob) < 29:
+            return None
+        sig, payload = blob[:16], blob[16:]
+        expected = hmac.new(_GAME_SECRET, payload, hashlib.sha256).digest()[:16]
+        if not hmac.compare_digest(sig, expected):
+            return None
+        nonce, cipher = payload[:12], payload[12:]
+        raw = zlib.decompress(_xor_stream(cipher, nonce))
+        parsed = json.loads(raw.decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
 
 
 def _calc_overlays(visible_bars: List[Dict[str, object]]) -> Dict[str, List[Optional[float]]]:
@@ -155,11 +203,17 @@ def _build_state(game: Dict[str, object]) -> Dict[str, object]:
             "badge_level": badge_level,
         }
 
+    state["game_token"] = _encode_game_token(game)
     return state
 
 
-def _get_game(game_id: str) -> Dict[str, object]:
+def _get_game(game_id: str, game_token: Optional[str] = None) -> Dict[str, object]:
     game = _GAMES.get(game_id)
+    if not game and game_token:
+        restored = _decode_game_token(game_token)
+        if restored and str(restored.get("game_id")) == game_id:
+            _GAMES[game_id] = restored
+            game = restored
     if not game:
         raise ValueError("Phiên chơi thử không tồn tại hoặc đã hết hạn. Vui lòng bấm Bắt đầu mới.")
     return game
@@ -225,9 +279,9 @@ def create_game(
     return _build_state(game)
 
 
-def step_game(game_id: str, days: int = 1) -> Dict[str, object]:
+def step_game(game_id: str, days: int = 1, game_token: Optional[str] = None) -> Dict[str, object]:
     """Advance the replay by N trading sessions and decrement T+2 lock."""
-    game = _get_game(game_id)
+    game = _get_game(game_id, game_token)
     bars: List[Dict[str, object]] = game["bars"]  # type: ignore[assignment]
     end_cursor = len(bars) - 1
     step_count = max(1, min(30, int(days)))
@@ -247,9 +301,9 @@ def step_game(game_id: str, days: int = 1) -> Dict[str, object]:
     return _build_state(game)
 
 
-def finish_game(game_id: str) -> Dict[str, object]:
+def finish_game(game_id: str, game_token: Optional[str] = None) -> Dict[str, object]:
     """Jump to the end of the replay session and return final scorecard."""
-    game = _get_game(game_id)
+    game = _get_game(game_id, game_token)
     bars: List[Dict[str, object]] = game["bars"]  # type: ignore[assignment]
     game["cursor"] = len(bars) - 1
     game["t_plus_remaining"] = 0
@@ -258,9 +312,9 @@ def finish_game(game_id: str) -> Dict[str, object]:
     return _build_state(game)
 
 
-def trade_game(game_id: str, side: str, alloc_pct: float = 0.5) -> Dict[str, object]:
+def trade_game(game_id: str, side: str, alloc_pct: float = 0.5, game_token: Optional[str] = None) -> Dict[str, object]:
     """Execute a BUY or SELL order in the replay game at the current visible session close."""
-    game = _get_game(game_id)
+    game = _get_game(game_id, game_token)
     if bool(game["finished"]):
         raise ValueError("Ván chơi thử đã kết thúc. Hãy bấm Chơi ván mới.")
 

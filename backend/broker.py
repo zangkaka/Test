@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sqlite3
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -11,7 +12,12 @@ from typing import Dict, List, Optional
 
 from . import market_data, strategies
 
-DB_PATH = Path(__file__).resolve().parent.parent / "paper_bot.db"
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = (
+    Path("/tmp/paper_bot.db")
+    if os.environ.get("VERCEL") or not os.access(_ROOT_DIR, os.W_OK)
+    else _ROOT_DIR / "paper_bot.db"
+)
 
 
 class BaseBroker(ABC):

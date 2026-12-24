@@ -194,6 +194,26 @@ class TestVNQuantBot(unittest.TestCase):
         self.assertIn("wfe_ratio", wf["summary"])
         self.assertIn("verdict", wf["summary"])
 
+    def test_vercel_serverless_compatibility(self) -> None:
+        import main as vercel_entry
+
+        self.assertIsNotNone(vercel_entry.app)
+
+        # Simulate serverless cold start / multi-instance switch during Replay Game
+        g = game.create_game(symbol="FPT", initial_cash=100_000_000.0, play_bars=35, warmup_bars=40, source="synthetic")
+        gid = str(g["game_id"])
+        token = str(g["game_token"])
+        self.assertTrue(len(token) > 40)
+
+        # Wipe in-memory session store to simulate hitting a fresh Vercel Lambda instance
+        game._GAMES.clear()
+        g2 = game.trade_game(gid, "BUY", alloc_pct=0.5, game_token=token)
+        self.assertIsNotNone(g2["position"])
+
+        game._GAMES.clear()
+        g3 = game.step_game(gid, days=2, game_token=str(g2["game_token"]))
+        self.assertEqual(g3["position"]["t_plus_remaining"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
